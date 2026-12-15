@@ -25,6 +25,8 @@ them in one place.
 
 **Settings | Tools | Git SSH Accounts** lists every `Host` block with one concrete name.
 
+![Settings | Tools | Git SSH Accounts listing the aliases github-personal and github-work (both github.com) and bitbucket-work (bitbucket.org), each with its user, key file under ~/.ssh and comment, after Copy Public Key confirmed it copied id_ed25519_work.pub](docs/images/settings.png)
+
 - **Add** an alias. It can also generate an ed25519 key in `~/.ssh` (optional passphrase), and it
   writes `IdentitiesOnly yes` by default so ssh doesn't try your other accounts' keys first.
 - **Edit** or **Remove** an alias. Removing one can also delete its key pair, but only when no other
@@ -47,8 +49,14 @@ that isn't UTF-8 is shown read-only.
 - **Get from Version Control | SSH Accounts** is Git's own clone form with an **SSH account** picker.
   Paste `git@github.com:acme/api.git` or `https://github.com/acme/api.git`, pick `github-work`, and
   the URL becomes `git@github-work:acme/api.git`.
+
+  ![The Clone Repository dialog's SSH Accounts tab with github-work (Work account (Acme)) picked as the SSH account, which turned the URL into git@github-work:acme/billing-api.git](docs/images/clone.png)
+
 - **Git | Switch SSH Account…** points an existing repository's `origin` at another alias for the
   same server.
+
+  ![The Switch origin of acme-web popup offering github-personal (Personal account) and github-work (Work account (Acme))](docs/images/switch-origin.png)
+
 - When a project opens whose `origin` uses a server directly (for example `github.com`) while aliases
   for that server exist, a notification offers to switch once. Use **Don't show again** to stop it
   for that project.
