@@ -1,0 +1,164 @@
+# Releases to JetBrains Marketplace and GitHub when a version bump lands on main.
+#
+# A push to main whose build.gradle.kts `version` has no vX.Y.Z tag yet is a release; any other
+# push releases nothing. Release steps (see README "Release"):
+#   1. Set `version` in build.gradle.kts and run `./gradlew patchChangelog`, which turns
+#      [Unreleased] in CHANGELOG.md into a dated [X.Y.Z] section.
+#   2. Commit ("chore: release X.Y.Z") and push to main.
+#
+# The release job checks that CHANGELOG.md has notes for the version and that tests and the
+# Plugin Verifier pass, then creates the annotated tag (the notes are its body), publishes and
+# creates the GitHub release. "Run workflow" (workflow_dispatch) releases an existing tag, e.g.
+# to retry a release that failed after its tag was pushed.
+#
+# Secrets: PUBLISH_TOKEN, CERTIFICATE_CHAIN, PRIVATE_KEY, PRIVATE_KEY_PASSWORD
+# (https://plugins.jetbrains.com/docs/intellij/plugin-signing.html).
+
+name: Release
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to release, e.g. v1.0.1
+        required: true
+
+# One release at a time; a run that has started always finishes.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  # Cheap and Gradle-free, so a push that releases nothing never downloads the IDE.
+  decide:
+    name: Decide
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      tag: ${{ steps.decide.outputs.tag }}
+      new-tag: ${{ steps.decide.outputs.new-tag }}
+    steps:
+      - name: Fetch Sources
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Is this a release?
+        id: decide
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ -n "$INPUT_TAG" ]; then
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$INPUT_TAG" >> "$GITHUB_OUTPUT"
+            echo "new-tag=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          VERSION=$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts)
+          if [ -z "$VERSION" ]; then
+            echo "::error::Cannot read version = \"X.Y.Z\" from build.gradle.kts."; exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/v$VERSION" > /dev/null; then
+            echo "::notice::v$VERSION is already released. Bump version in build.gradle.kts to release."
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            echo "tag=v$VERSION" >> "$GITHUB_OUTPUT"
+            echo "new-tag=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    name: Publish Plugin
+    needs: decide
+    if: needs.decide.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.decide.outputs.tag }}
+      NEW_TAG: ${{ needs.decide.outputs.new-tag }}
+    steps:
+
+      # Free GitHub Actions Environment Disk Space (the Plugin Verifier downloads several IDEs)
+      - name: Maximize Build Space
+        uses: jlumbroso/free-disk-space@v2.0.0
+        with:
+          preinstalled-runtimes: false
+          large-packages: false
+
+      # The pushed commit, or the existing tag on a manual run.
+      - name: Fetch Sources
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.tag || github.sha }}
+          fetch-depth: 0
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: zulu
+          java-version: 21
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      # Refuse to publish anything that isn't a released, documented commit on main.
+      - name: Check version, branch and changelog
+        run: |
+          VERSION=$(./gradlew properties --property version --quiet --console=plain | tail -n 1 | cut -f2- -d ' ')
+          if [ "$TAG" != "v$VERSION" ]; then
+            echo "::error::Tag $TAG does not match the project version $VERSION (expected v$VERSION)."; exit 1
+          fi
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::$TAG is not on main."; exit 1
+          fi
+          mkdir -p build/tmp
+          if ! ./gradlew getChangelog --project-version="$VERSION" --no-header --no-links --quiet --console=plain \
+              --output-file=build/tmp/release_note.txt \
+              || ! grep -q '[^[:space:]]' build/tmp/release_note.txt; then
+            echo "::error::CHANGELOG.md has no notes for [$VERSION]. Run ./gradlew patchChangelog in the release commit."; exit 1
+          fi
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+
+      - name: Test and verify
+        run: ./gradlew check verifyPlugin
+
+      # Tagged before publishing: if publishing fails, the tag stops the next push from trying
+      # again, and "Run workflow" with this tag retries.
+      - name: Tag the release
+        if: env.NEW_TAG == 'true'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          { echo "Git SSH Accounts $VERSION"; echo; cat build/tmp/release_note.txt; } > build/tmp/tag_message.txt
+          git tag -a "$TAG" -F build/tmp/tag_message.txt
+          git push origin "refs/tags/$TAG"
+
+      # Signs the zip (signPlugin runs automatically) and uploads it to JetBrains Marketplace.
+      # patchChangelog is skipped: the release commit already dated the changelog.
+      - name: Publish Plugin
+        env:
+          PUBLISH_TOKEN: ${{ secrets.PUBLISH_TOKEN }}
+          CERTIFICATE_CHAIN: ${{ secrets.CERTIFICATE_CHAIN }}
+          PRIVATE_KEY: ${{ secrets.PRIVATE_KEY }}
+          PRIVATE_KEY_PASSWORD: ${{ secrets.PRIVATE_KEY_PASSWORD }}
+        run: ./gradlew publishPlugin -x patchChangelog
+
+      - name: Create GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "$TAG" build/distributions/*-signed.zip \
+            --verify-tag --title "$TAG" --notes-file build/tmp/release_note.txt
+
+      - name: Collect Plugin Verifier Result
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pluginVerifier-result
+          path: ${{ github.workspace }}/build/reports/pluginVerifier

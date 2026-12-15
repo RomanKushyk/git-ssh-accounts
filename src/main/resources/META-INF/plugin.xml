@@ -1,0 +1,52 @@
+<idea-plugin>
+    <id>dev.roman.git-ssh-accounts</id>
+    <name>Git SSH Accounts</name>
+    <vendor url="https://github.com/RomanKushyk/git-ssh-accounts">Roman Kushyk</vendor>
+
+    <description><![CDATA[
+        Keeps several Git accounts on one machine apart by managing the <code>Host</code> aliases in
+        <code>~/.ssh/config</code> from the IDE, and makes clones and remotes use the right one.
+        <ul>
+          <li><b>Settings | Tools | Git SSH Accounts</b> adds, edits and removes aliases such as
+          <code>github-work</code> &rarr; <code>github.com</code> with its own key. A new alias can generate
+          an ed25519 key; copy its public key or test the connection with one click. The rest of the file
+          (comments, order, spacing, line endings) is left exactly as it was.</li>
+          <li><b>Get from Version Control | SSH Accounts</b>: paste <code>git@github.com:acme/api.git</code>, pick
+          <code>github-work</code>, and the clone uses <code>git@github-work:acme/api.git</code>.</li>
+          <li><b>Git | Switch SSH Account&hellip;</b> points an existing repository's <code>origin</code> at another
+          alias.</li>
+        </ul>
+        <p>
+        Licensed by Roman Kushyk under the Apache License 2.0; JetBrains is not a party to this license.
+        Not affiliated with GitHub, GitLab or Atlassian. Git is a trademark of Software Freedom Conservancy.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.vcs</depends>
+    <depends>Git4Idea</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <applicationConfigurable parentId="tools"
+                                 id="dev.roman.git-ssh-accounts"
+                                 displayName="Git SSH Accounts"
+                                 instance="dev.roman.gitsshaccounts.SshAccountsConfigurable"/>
+        <openapi.vcs.ui.cloneDialog.VcsCloneDialogExtension
+                implementation="dev.roman.gitsshaccounts.SshAccountsCloneExtension"/>
+        <notificationGroup id="Git SSH Accounts" displayType="BALLOON"/>
+    </extensions>
+
+    <projectListeners>
+        <listener class="dev.roman.gitsshaccounts.OriginAliasHint"
+                  topic="git4idea.repo.GitRepositoryChangeListener"/>
+    </projectListeners>
+
+    <actions>
+        <action id="GitSshAccounts.SwitchOrigin"
+                class="dev.roman.gitsshaccounts.SwitchOriginAliasAction"
+                text="Switch SSH Account…"
+                description="Point origin at another Host alias from ~/.ssh/config">
+            <add-to-group group-id="Git.MainMenu" anchor="after" relative-to-action="Git.Configure.Remotes"/>
+            <add-to-group group-id="GitRepositoryActions" anchor="after" relative-to-action="Git.Configure.Remotes"/>
+        </action>
+    </actions>
+</idea-plugin>
