@@ -4,6 +4,8 @@
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-15
+
 ### Added
 
 - **Settings | Tools | Git SSH Accounts** lists the `Host` aliases in `~/.ssh/config` and adds,
@@ -18,4 +20,5 @@
   project whose `origin` uses `github.com` directly offers to switch once.
 - Renaming an alias offers to update `origin` in open projects that use the old name.
 
-[Unreleased]: https://github.com/RomanKushyk/git-ssh-accounts/commits/main
+[Unreleased]: https://github.com/RomanKushyk/git-ssh-accounts/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/RomanKushyk/git-ssh-accounts/commits/v0.1.0
